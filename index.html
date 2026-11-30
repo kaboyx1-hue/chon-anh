@@ -37,6 +37,11 @@
   .xong { background: #fff; border: 1px solid var(--vien); border-radius: 14px; padding: 22px 16px; text-align: center; }
   .xong canvas { display: block; width: 200px; max-width: 70%; margin: 0 auto; border-radius: 10px; }
   [hidden] { display: none !important; }
+  .the .khung { position: relative; }
+  .the:not(.daTai) .khung::after, .hop:not(.daTai) #hopAnh + .choTai { content: "Đang tải ảnh…"; position: absolute; inset: 0; top: 0; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; color: var(--mo); font-size: 13px; background: linear-gradient(90deg, #e9eef6 25%, #f5f8fc 50%, #e9eef6 75%); background-size: 200% 100%; animation: sk 1.2s linear infinite; }
+  .hop { position: relative; }
+  .choTai { display: none; }
+  .hop:not(.daTai) .choTai { display: flex; position: absolute; left: 16px; right: 16px; top: 16px; height: 200px; align-items: center; justify-content: center; color: var(--mo); font-size: 14px; border-radius: 10px; background: #e9eef6; }
   dialog.hopCu { position: fixed; left: 0; right: 0; bottom: 0; top: auto; margin: 0 auto; z-index: 50; display: block; overflow-y: auto; max-height: 92vh; box-shadow: 0 -10px 40px rgba(0,0,0,.3); }
   .nenHop { position: fixed; inset: 0; top: 0; left: 0; right: 0; bottom: 0; background: rgba(11,42,91,.55); z-index: 49; }
   body.coHop { overflow: hidden; }
@@ -168,7 +173,7 @@
 <dialog id="hop">
   <div class="hop">
     <button class="dongHop" type="button" aria-label="Đóng" autofocus onclick="hop.close()">×</button>
-    <canvas id="hopAnh" width="2" height="3" role="img"></canvas>
+    <canvas id="hopAnh" width="2" height="3" role="img"></canvas><div class="choTai">Đang tải ảnh…</div>
     <h2 id="hopTen"></h2>
     <form id="form" novalidate>
       <label for="ten">Họ tên</label>
@@ -193,15 +198,26 @@ var API = 'https://script.google.com/macros/s/AKfycbxqCfqMUHu_BI2xMPiW46-1YBoY7g
 if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) API = location.origin + '/exec';
 
 var $ = function (id) { return document.getElementById(id); };
+var DA_BAO = {}, SO_BAO = 0;
+function baoLoi(sk, ct) {
+  if (DA_BAO[sk] || SO_BAO >= 8 || /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !window.THU_BAO) return;
+  DA_BAO[sk] = 1; SO_BAO++;
+  try { fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ loai: 'loi', sk: sk, ct: String(ct || ''), ua: navigator.userAgent, w: innerWidth + 'x' + innerHeight }) }).catch(function () {}); } catch (_) {}
+}
+window.addEventListener('error', function (e) { baoLoi('loi-js', (e.message || '') + ' @' + (e.lineno || '')); });
+window.addEventListener('unhandledrejection', function (e) { baoLoi('loi-hua', e.reason && (e.reason.message || e.reason)); });
 function nho(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (_) { return null; } }
 var hop = $('hop'), DS = [], DANG = null;
 // Chạm ra vùng tối ngoài hộp thì đóng hộp.
-if (typeof hop.showModal !== 'function') {
-  var nenHop = document.createElement('div'); nenHop.className = 'nenHop'; nenHop.hidden = true; document.body.appendChild(nenHop);
+var nenHop = null;
+function dungHopDuPhong_() {
+  if (nenHop) return;
+  nenHop = document.createElement('div'); nenHop.className = 'nenHop'; nenHop.hidden = true; document.body.appendChild(nenHop);
   nenHop.onclick = function () { hop.close(); };
-  hop.showModal = function () { hop.setAttribute('open', ''); hop.open = true; hop.classList.add('hopCu'); nenHop.hidden = false; document.body.classList.add('coHop'); };
-  hop.close = function () { if (!hop.open) return; hop.removeAttribute('open'); hop.open = false; nenHop.hidden = true; document.body.classList.remove('coHop'); var ev = document.createEvent('Event'); ev.initEvent('close', false, false); hop.dispatchEvent(ev); };
+  hop.showModal = function () { hop.setAttribute('open', ''); try { hop.open = true; } catch (_) {} hop.classList.add('hopCu'); nenHop.hidden = false; document.body.classList.add('coHop'); };
+  hop.close = function () { if (!hop.hasAttribute('open')) return; hop.removeAttribute('open'); try { hop.open = false; } catch (_) {} nenHop.hidden = true; document.body.classList.remove('coHop'); var ev = document.createEvent('Event'); ev.initEvent('close', false, false); hop.dispatchEvent(ev); };
 }
+if (typeof hop.showModal !== 'function') dungHopDuPhong_();
 hop.addEventListener('click', function (e) { if (e.target === hop) hop.close(); });
 
 function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
@@ -222,7 +238,7 @@ function chayHang() {
         var ds = (kq && kq.ds) || {};
         lo.forEach(function (v) { if (ds[v.id]) v.ok(ds[v.id]); else { delete XEM[v.id]; v.loi(); } });
       })
-      .catch(function () { lo.forEach(function (v) { delete XEM[v.id]; v.loi(); }); })
+      .catch(function (e) { baoLoi('tai-anh', e && e.message); lo.forEach(function (v) { delete XEM[v.id]; v.loi(); }); })
       .then(function () { DANG_TAI--; chayHang(); });
   })(HANG.splice(0, 6));
 }
@@ -235,8 +251,11 @@ setInterval(function () {
 }, 8000);
 
 // Vẽ ảnh lên khung kèm dấu "BẢN XEM TRƯỚC" phủ chéo: lưu hay chụp lại cũng dính dấu.
+var XEM_XONG = {};
 function veXem(cv, src) {
   if (!cv) return;
+  var the = cv.closest && cv.closest('.the,.hop'); if (the) the.classList.add('daTai');
+  var ma = the && the.getAttribute('data-id'); if (ma) XEM_XONG[ma] = 1;
   var im = new Image();
   im.onload = function () {
     var w = cv.width = im.naturalWidth || 400, h = cv.height = im.naturalHeight || 400, c = cv.getContext('2d');
@@ -302,7 +321,17 @@ function mo(i) {
   $('hopTen').textContent = DANG.ten;
   $('loi').textContent = '';
   if ($('sdt').value) kiemSdt(true); else { $('goiYSdt').textContent = ''; $('sdt').className = ''; }
-  hop.showModal();
+  hop.querySelector('.hop').classList.toggle('daTai', !!(XEM_XONG[id]));
+  try { if (hop.hasAttribute('open')) hop.close(); hop.showModal(); }
+  catch (e) { baoLoi('mo-hop', e && e.message); dungHopDuPhong_(); hop.showModal(); }
+  // Kiểm tra hộp có thật sự hiện trên màn hình không; không thì mở kiểu dự phòng
+  setTimeout(function () {
+    var r = hop.getBoundingClientRect();
+    if (!hop.hasAttribute('open') || r.height < 50 || r.top >= innerHeight || r.bottom <= 0) {
+      baoLoi('hop-khong-hien', 'open=' + hop.hasAttribute('open') + ' top=' + Math.round(r.top) + ' h=' + Math.round(r.height));
+      if (!nenHop) { try { hop.close(); } catch (_) {} dungHopDuPhong_(); hop.showModal(); }
+    }
+  }, 1200);
 }
 
 function daXong(ten, sdt, id) {
@@ -417,7 +446,7 @@ $('form').onsubmit = function (e) {
       $('loi').textContent = kq.loi || 'Chưa gửi được, thử lại nhé.';
       if (kq.het) { DANG = null; hop.close(); ve(kq.anh || DS); alert(kq.loi); }
     })
-    .catch(function () { $('loi').textContent = 'Chưa gửi được (mạng yếu hoặc hệ thống đang đông). Bạn đợi vài giây rồi bấm xác nhận lại nhé.'; })
+    .catch(function (e) { baoLoi('gui-chon', e && e.message); $('loi').textContent = 'Chưa gửi được (mạng yếu hoặc hệ thống đang đông). Bạn đợi vài giây rồi bấm xác nhận lại nhé.'; })
     .then(function () { nut.disabled = false; nut.textContent = 'Xác nhận chọn ảnh này'; });
 };
 
