@@ -440,7 +440,6 @@ $('form').onsubmit = function (e) {
   guiChon({ id: DANG.id, ten: ten, shop: shop, sdt: sdt }, 0)
     .then(function (kq) {
       if (kq.ok) {
-        nho('daChon', JSON.stringify({ ten: kq.ten, sdt: sdt }));
         hop.close(); daXong(kq.ten, sdt, DANG.id); return;
       }
       $('loi').textContent = kq.loi || 'Chưa gửi được, thử lại nhé.';
@@ -450,7 +449,8 @@ $('form').onsubmit = function (e) {
     .then(function () { nut.disabled = false; nut.textContent = 'Xác nhận chọn ảnh này'; });
 };
 
-var cu = null; try { cu = JSON.parse(nho('daChon') || 'null'); } catch (_) {}
+// Không ghi nhớ lượt đã chọn trên máy nữa (khách mở lại trang là vào được); xoá dấu cũ còn sót ở máy khách. Mỗi SĐT 1 ảnh vẫn do máy chủ chặn.
+var cu = null; try { localStorage.removeItem('daChon'); } catch (_) {}
 if (cu) daXong(cu.ten, cu.sdt);
 else if (/DAN_LINK/.test(API)) $('trangThai').textContent = 'Trang chưa được nối với thư viện ảnh.';
 else { tai(); setInterval(function () { if (!document.hidden) tai(); }, 20000); }
