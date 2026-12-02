@@ -198,11 +198,35 @@ var API = 'https://script.google.com/macros/s/AKfycbxqCfqMUHu_BI2xMPiW46-1YBoY7g
 if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) API = location.origin + '/exec';
 
 var $ = function (id) { return document.getElementById(id); };
+var DUNG_JSONP = false, SO_CB = 0;
+function henGio_(p, ms) { return Promise.race([p, new Promise(function (_, loi) { setTimeout(function () { loi(new Error('quá ' + ms / 1000 + ' giây')); }, ms); })]); }
+function jsonp_(q, goi, ms) {
+  return new Promise(function (ok, loi) {
+    var ten = 'cbChon' + (++SO_CB) + '_' + Date.now(), s = document.createElement('script'), xong = false;
+    var thamSo = (q ? q.replace(/^\?/, '') + '&' : '') + 'cb=' + ten;
+    if (goi) Object.keys(goi).forEach(function (k) { thamSo += '&' + encodeURIComponent(k === 'loai' ? 'hanh' : k) + '=' + encodeURIComponent(goi[k]); });
+    if (goi && !goi.loai) thamSo += '&hanh=chon';
+    var don = function () { xong = true; try { delete window[ten]; } catch (_) { window[ten] = undefined; } if (s.parentNode) s.parentNode.removeChild(s); };
+    window[ten] = function (d) { if (xong) return; don(); ok(d); };
+    s.onerror = function () { if (xong) return; don(); loi(new Error('jsonp hỏng')); };
+    setTimeout(function () { if (xong) return; don(); loi(new Error('jsonp quá giờ')); }, ms || 25000);
+    s.src = API + '?' + thamSo; document.head.appendChild(s);
+  });
+}
+// q: phần sau dấu ? (GET); goi: object gửi lên (chọn ảnh / báo lỗi) hoặc null
+function api(q, goi, ms) {
+  if (DUNG_JSONP) return jsonp_(q, goi, ms);
+  var f = goi ? fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(goi) }) : fetch(API + (q || ''));
+  return henGio_(f.then(function (r) { return r.json(); }), ms || 20000).catch(function (e) {
+    DUNG_JSONP = true; baoLoi('chuyen-du-phong', e && e.message);
+    return jsonp_(q, goi, ms);
+  });
+}
 var DA_BAO = {}, SO_BAO = 0;
 function baoLoi(sk, ct) {
   if (DA_BAO[sk] || SO_BAO >= 8 || /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !window.THU_BAO) return;
   DA_BAO[sk] = 1; SO_BAO++;
-  try { fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ loai: 'loi', sk: sk, ct: String(ct || ''), ua: navigator.userAgent, w: innerWidth + 'x' + innerHeight }) }).catch(function () {}); } catch (_) {}
+  try { api('', { loai: 'loi', sk: sk, ct: String(ct || ''), ua: navigator.userAgent, w: innerWidth + 'x' + innerHeight }, 15000).catch(function () {}); } catch (_) {}
 }
 window.addEventListener('error', function (e) { baoLoi('loi-js', (e.message || '') + ' @' + (e.lineno || '')); });
 window.addEventListener('unhandledrejection', function (e) { baoLoi('loi-hua', e.reason && (e.reason.message || e.reason)); });
@@ -233,7 +257,7 @@ function layXem(id) {
 function chayHang() {
   while (DANG_TAI < 2 && HANG.length) (function (lo) {
     DANG_TAI++;
-    fetch(API + '?xem=' + lo.map(function (v) { return encodeURIComponent(v.id); }).join(',')).then(function (r) { return r.json(); })
+    api('?xem=' + lo.map(function (v) { return encodeURIComponent(v.id); }).join(','), null, 40000)
       .then(function (kq) {
         var ds = (kq && kq.ds) || {};
         lo.forEach(function (v) { if (ds[v.id]) v.ok(ds[v.id]); else { delete XEM[v.id]; v.loi(); } });
@@ -305,11 +329,17 @@ function veNgay(ds) {
   }
 }
 
+var LAN_TAI_HONG = 0;
 function tai() {
-  return fetch(API).then(function (r) { return r.json(); }).then(function (kq) {
-    if (kq.ok) ve(kq.anh);
-  }).catch(function () {
-    if (!DS.length) $('trangThai').textContent = 'Không tải được ảnh. Kiểm tra mạng rồi tải lại trang.';
+  return api('', null, 25000).then(function (kq) {
+    if (!kq || !kq.ok) throw new Error((kq && kq.loi) || 'máy chủ trả lời lạ');
+    LAN_TAI_HONG = 0; ve(kq.anh);
+  }).catch(function (e) {
+    if (DS.length) return;
+    LAN_TAI_HONG++; baoLoi('tai-danh-sach', e && e.message);
+    $('trangThai').innerHTML = 'Chưa tải được ảnh (mạng yếu hoặc hệ thống đang đông). ' +
+      (LAN_TAI_HONG <= 3 ? 'Đang thử lại…' : '<button type="button" class="nut chinh" style="display:inline-block;width:auto;padding:8px 16px;margin:6px 0 0" onclick="LAN_TAI_HONG=0;this.textContent=\'Đang tải…\';tai()">Thử lại</button>');
+    if (LAN_TAI_HONG <= 3) setTimeout(tai, 4000 * LAN_TAI_HONG);
   });
 }
 
@@ -419,9 +449,7 @@ hop.addEventListener('close', function () { $('banPhim').hidden = true; hop.quer
 
 function guiChon(goi, lan) {
   var het = new Promise(function (_, loi) { setTimeout(function () { loi(new Error('quá giờ')); }, 25000); });
-  var gui = fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(goi) })
-    .then(function (r) { return r.json(); })
-    .then(function (kq) { if (kq.ban) throw new Error('đông'); return kq; });
+  var gui = api('', goi, 25000).then(function (kq) { if (kq.ban) throw new Error('đông'); return kq; });
   return Promise.race([gui, het]).catch(function (e) {
     if (lan >= 2) throw e;
     $('nutXacNhan').textContent = 'Đang gửi lại…';
@@ -453,7 +481,7 @@ $('form').onsubmit = function (e) {
 var cu = null; try { localStorage.removeItem('daChon'); } catch (_) {}
 if (cu) daXong(cu.ten, cu.sdt);
 else if (/DAN_LINK/.test(API)) $('trangThai').textContent = 'Trang chưa được nối với thư viện ảnh.';
-else { tai(); setInterval(function () { if (!document.hidden) tai(); }, 20000); }
+else { baoLoi('mo-trang', ''); tai(); setInterval(function () { if (!document.hidden) tai(); }, 20000); }
 </script>
 </body>
 </html>
