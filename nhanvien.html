@@ -75,7 +75,16 @@
 var API = 'https://script.google.com/macros/s/AKfycbxqCfqMUHu_BI2xMPiW46-1YBoY7ga8oHRkWrw3cVSthPPM9OMq_cCzYvCghejLpfnLrA/exec';
 if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) API = location.origin + '/exec';
 var $ = function (id) { return document.getElementById(id); };
-function nho(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (_) { return null; } }
+function nho(k, v) {
+  var ck = function (x, ngay) { try { document.cookie = k + '=' + encodeURIComponent(x) + ';path=/chon-anh/;max-age=' + ngay * 86400 + ';SameSite=Lax'; } catch (_) {} };
+  if (v === undefined) {
+    var a = null; try { a = localStorage.getItem(k); } catch (_) {}
+    if (a) return a;
+    var m = document.cookie.match(new RegExp('(?:^|; )' + k + '=([^;]*)')); return m ? decodeURIComponent(m[1]) : null;
+  }
+  try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (_) {}
+  if (v === null) ck('', 0); else ck(v, 60);
+}
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
 
 // Gọi máy chủ: thử cách thường, bị chặn thì chuyển JSONP (giống trang khách)
@@ -104,12 +113,19 @@ function vao() {
   $('loiVao').textContent = 'Đang mở…';
   tai(true);
 }
-function thoat() { nho('nvMa', null); MA = ''; $('manDs').hidden = true; $('manVao').hidden = false; $('ma').value = ''; $('loiVao').textContent = ''; }
+function thoat() { clearTimeout(THU_LAI); nho('nvMa', null); MA = ''; $('manDs').hidden = true; $('manVao').hidden = false; $('ma').value = ''; $('loiVao').textContent = ''; }
 
+var THU_LAI = null;
+function thuLai_(lanDau) {
+  if (!lanDau || !MA) return;
+  $('loiVao').textContent = 'Máy chủ chưa trả lời, đang tự thử lại…';
+  clearTimeout(THU_LAI); THU_LAI = setTimeout(function () { if (MA && $('manDs').hidden) tai(true); }, 5000);
+}
 function tai(lanDau) {
   return api('?nv=' + encodeURIComponent(MA) + '&t=' + Date.now()).then(function (kq) {
-    if (!kq.ok) {
-      if (lanDau || kq.saiMa || kq.khoa || kq.chuaCoMa) { thoat(); $('loiVao').textContent = kq.loi || 'Không mở được.'; }
+    if (!kq || !kq.ok) {
+      if (kq && (kq.saiMa || kq.khoa || kq.chuaCoMa)) { thoat(); $('loiVao').textContent = kq.loi; }
+      else thuLai_(lanDau);
       return;
     }
     nho('nvMa', MA);
@@ -120,7 +136,7 @@ function tai(lanDau) {
     Object.keys(moi).forEach(function (id) { MOI_LUC[id] = Date.now(); });
     DS = kq.ds; ve();
     if (Object.keys(moi).length) baoCoMoi(Object.keys(moi).length);
-  }).catch(function () { if (lanDau) $('loiVao').textContent = 'Không kết nối được, thử lại sau ít giây.'; });
+  }).catch(function () { thuLai_(lanDau); });
 }
 
 // Có khách mới trong lúc trang đang mở: đổi tiêu đề tab + rung + tiếng "ting"
@@ -188,7 +204,7 @@ function taiGoc(id, nut) {
 
 $('ma').addEventListener('keydown', function (e) { if (e.key === 'Enter') vao(); });
 MA = nho('nvMa') || '';
-if (MA) tai(true);
+if (MA) { $('loiVao').textContent = 'Đang mở lại…'; tai(true); }
 setInterval(function () { if (MA && !$('manDs').hidden) tai(); }, 30000);
 </script>
 </body>
