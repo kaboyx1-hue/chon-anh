@@ -56,7 +56,7 @@
 <main>
   <div id="manVao" class="khung">
     <label for="ma"><b>Mã nhân viên</b></label>
-    <input id="ma" type="password" inputmode="numeric" autocomplete="off" placeholder="••••">
+    <input id="ma" type="text" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" name="ma-nv-chon-anh" placeholder="••••" style="-webkit-text-security:disc">
     <p id="loiVao" class="loi"></p>
     <button class="nut chinh" onclick="vao()">Xem danh sách</button>
   </div>
@@ -105,6 +105,11 @@ function api(q, ms) {
   return Promise.race([fetch(API + q).then(function (r) { return r.json(); }), het]).catch(function () { DUNG_JSONP = true; return jsonp_(q, ms); });
 }
 
+var SO_BAO = 0;
+function baoNV(sk, ct) {
+  if (SO_BAO >= 10 || /^(localhost|127.0.0.1)$/.test(location.hostname)) return; SO_BAO++;
+  try { new Image().src = API + '?hanh=loi&sk=' + encodeURIComponent(sk) + '&ct=' + encodeURIComponent(String(ct || '') + (DUNG_JSONP ? ' jsonp' : '')) + '&ua=' + encodeURIComponent(navigator.userAgent) + '&w=' + innerWidth + 'x' + innerHeight + '&t=' + Date.now(); } catch (_) {}
+}
 var MA = '', DS = [], LOC = 'cho', DA_THAY = null, XEM = {}, MOI_LUC = {}; // khách mới: giữ viền vàng 2 phút
 
 function vao() {
@@ -124,10 +129,12 @@ function thuLai_(lanDau) {
 function tai(lanDau) {
   return api('?nv=' + encodeURIComponent(MA) + '&t=' + Date.now()).then(function (kq) {
     if (!kq || !kq.ok) {
+      baoNV('nv-vao-loi', (kq ? (kq.saiMa ? 'saiMa' : kq.khoa ? 'khoa' : kq.chuaCoMa ? 'chuaCoMa' : 'ban') : 'rong') + ' dai=' + MA.length + (lanDau ? ' lanDau' : ''));
       if (kq && (kq.saiMa || kq.khoa || kq.chuaCoMa)) { thoat(); $('loiVao').textContent = kq.loi; }
       else thuLai_(lanDau);
       return;
     }
+    if ($('manDs').hidden) baoNV('nv-vao-ok', '');
     nho('nvMa', MA);
     $('manVao').hidden = true; $('manDs').hidden = false;
     var moi = {};
@@ -136,7 +143,7 @@ function tai(lanDau) {
     Object.keys(moi).forEach(function (id) { MOI_LUC[id] = Date.now(); });
     DS = kq.ds; ve();
     if (Object.keys(moi).length) baoCoMoi(Object.keys(moi).length);
-  }).catch(function () { thuLai_(lanDau); });
+  }).catch(function (e) { baoNV('nv-vao-loi', 'mang ' + ((e && e.message) || '') + (lanDau ? ' lanDau' : '')); thuLai_(lanDau); });
 }
 
 // Có khách mới trong lúc trang đang mở: đổi tiêu đề tab + rung + tiếng "ting"
@@ -203,6 +210,7 @@ function taiGoc(id, nut) {
 }
 
 $('ma').addEventListener('keydown', function (e) { if (e.key === 'Enter') vao(); });
+baoNV('nv-mo-trang', '');
 MA = nho('nvMa') || '';
 if (MA) { $('loiVao').textContent = 'Đang mở lại…'; tai(true); }
 setInterval(function () { if (MA && !$('manDs').hidden) tai(); }, 30000);
